@@ -3,7 +3,7 @@
  * this node (its request log records the client). Keep the version in step
  * with package.json.
  */
-export const CLIENT = 'n8n/0.5.1';
+export const CLIENT = 'n8n/0.5.2';
 
 export const CLIENT_HEADERS = {
 	'X-TranscriptFetch-Client': CLIENT,
