@@ -216,7 +216,8 @@ export class TranscriptFetchTrigger implements INodeType {
 				if (wantsOutput.call(this, 'markdown')) body.markdown = true;
 				if (wantsOutput.call(this, 'chunks')) body.chunks = true;
 				const tab = this.getNodeParameter('tab') as string;
-				if (tab !== 'videos') body.tab = tab;
+				// A YouTube setting: the API refuses it for a TikTok or Instagram profile.
+				if (tab !== 'videos' && !/(?:tiktok|instagram)\.com/i.test(String(body.target))) body.tab = tab;
 
 				const res = await api.call(this, 'POST', '/api/v2/monitors', body);
 				if (res.statusCode !== 201) {

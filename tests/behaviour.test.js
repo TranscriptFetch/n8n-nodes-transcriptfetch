@@ -139,3 +139,17 @@ test('a monitor made before 0.6 is kept, and asking for chunks replaces it', asy
 	assert.strictEqual(await changed.call('checkExists'), false);
 	assert.strictEqual(changed.sent[1].method, 'DELETE');
 });
+
+test('the trigger sends its YouTube tab for a YouTube channel only', async () => {
+	const reply = () => ({ statusCode: 201, body: { ok: true, data: { id: 'mon_1', webhook_secret: 's' } } });
+	for (const [channel, tab] of [
+		['https://www.youtube.com/@a', 'shorts'],
+		['@a', 'shorts'],
+		['https://www.tiktok.com/@a', undefined],
+		['https://www.instagram.com/a/', undefined],
+	]) {
+		const node = trigger({ channel, tab: 'shorts' }, reply);
+		await node.call('create');
+		assert.equal(node.sent[0].body.tab, tab, channel);
+	}
+});
