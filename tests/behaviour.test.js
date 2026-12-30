@@ -110,6 +110,20 @@ test('a job that was started is named when reading it fails', async () => {
 	assert.match(json.error, /cjob_1 was started/);
 });
 
+test('a read that fails after Start fails the node and names the job', async () => {
+	const step = { resource: 'channelJob', operation: 'create', channel: '@a' };
+	const reply = (request) => {
+		if (request.method === 'POST') return job('queued');
+		throw { message: 'boom', httpCode: '503' };
+	};
+	for (const channelJobOptions of [{ returnAllResults: true }, { waitForCompletion: true, maxWaitMinutes: 0 }]) {
+		await assert.rejects(
+			run({ ...step, channelJobOptions }, reply),
+			/^NodeOperationError: Channel job cjob_1 was started, but reading it failed: .+\. Read it with Get instead of starting another\.$/,
+		);
+	}
+});
+
 test('an empty job ID never reaches the API', async () => {
 	await assert.rejects(run({ resource: 'channelJob', operation: 'cancel', channelJobId: ' ' }), /Job ID is empty/);
 });
@@ -163,4 +177,11 @@ test('waiting for a job that fails with nothing fetched fails the node; one with
 	await assert.rejects(run(step, failed(0)), /^NodeOperationError: Channel job cjob_1 failed: The channel does not exist\.$/);
 	const { json } = await run(step, failed(3));
 	assert.equal(json.data.status, 'failed');
+	const get = {
+		resource: 'channelJob',
+		operation: 'get',
+		channelJobId: 'cjob_1',
+		channelJobGetOptions: { waitForCompletion: true, returnAllResults: true },
+	};
+	await assert.rejects(run(get, failed(0)), /^NodeOperationError: Channel job cjob_1 failed: The channel does not exist\.$/);
 });

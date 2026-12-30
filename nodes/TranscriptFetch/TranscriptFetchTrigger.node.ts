@@ -107,6 +107,7 @@ export class TranscriptFetchTrigger implements INodeType {
 				displayName: 'Check Every',
 				name: 'interval',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'Day', value: 1440 },
 					{ name: '6 Hours (Paid Plans)', value: 360 },
@@ -121,6 +122,7 @@ export class TranscriptFetchTrigger implements INodeType {
 				displayName: 'Include Transcript',
 				name: 'includeTranscript',
 				type: 'boolean',
+				required: true,
 				default: true,
 				description:
 					'Whether to attach each new video\'s transcript. A caption transcript costs 1 credit; a video without captions is transcribed from its audio at 1 credit per started 5 minutes and arrives as its own item once it is ready.',
@@ -129,6 +131,7 @@ export class TranscriptFetchTrigger implements INodeType {
 				displayName: 'YouTube Tab',
 				name: 'tab',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'Videos', value: 'videos' },
 					{ name: 'Shorts', value: 'shorts' },

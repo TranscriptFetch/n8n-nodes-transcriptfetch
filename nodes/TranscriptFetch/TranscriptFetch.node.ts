@@ -81,7 +81,7 @@ export class TranscriptFetch implements INodeType {
 				displayOptions: { show: { resource: ['transcript'] } },
 				options: [
 					{
-						name: 'Get Transcripts (Batch)',
+						name: 'Get Many',
 						value: 'batch',
 						action: 'Get many video transcripts',
 						description:
@@ -391,6 +391,7 @@ export class TranscriptFetch implements INodeType {
 				displayName: 'Platform',
 				name: 'platform',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'YouTube', value: 'youtube' },
 					{ name: 'TikTok', value: 'tiktok' },

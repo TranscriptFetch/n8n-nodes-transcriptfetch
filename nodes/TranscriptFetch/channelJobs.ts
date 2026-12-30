@@ -213,8 +213,6 @@ export async function runChannelJobOperation(
 		try {
 			job = await readJob.call(this, String(data.id), opts);
 		} catch (error) {
-			// A job that ended by itself needs no advice to read it again.
-			if ((error as Error).message.startsWith(`Channel job ${data.id} failed:`)) throw error;
 			// The job exists and may be charging: its ID must not be lost.
 			throw new NodeOperationError(
 				this.getNode(),
@@ -222,6 +220,8 @@ export async function runChannelJobOperation(
 				{ itemIndex: i },
 			);
 		}
+		// Outside the try: a job that ended by itself needs no advice to read it again.
+		failedJob.call(this, String(data.id), opts, job);
 		// The webhook secret is only in the answer to Start.
 		if (data.webhook_secret) (job.data as IDataObject).webhook_secret = data.webhook_secret;
 		return job;
@@ -234,7 +234,10 @@ export async function runChannelJobOperation(
 		return withJobUrl(await request.call(this, 'DELETE', jobPath(id)));
 	}
 	if (operation === 'get') {
-		return readJob.call(this, id, this.getNodeParameter('channelJobGetOptions', i, {}) as IDataObject);
+		const opts = this.getNodeParameter('channelJobGetOptions', i, {}) as IDataObject;
+		const job = await readJob.call(this, id, opts);
+		failedJob.call(this, id, opts, job);
+		return job;
 	}
 	throw new NodeOperationError(this.getNode(), `Unknown operation "${operation}"`, { itemIndex: i });
 }
@@ -253,8 +256,7 @@ async function readJob(this: IExecuteFunctions, id: string, opts: IDataObject): 
 	if (trimmed(opts.cursor)) qs.cursor = trimmed(opts.cursor);
 
 	const res = await request.call(this, 'GET', jobPath(id), undefined, qs);
-	if (opts.waitForCompletion === true) failedJob.call(this, id, res.data as IDataObject | undefined);
-	if (all) {
+	if (all && !failedWithNothing(opts, res)) {
 		const data = res.data as IDataObject;
 		const results = [...((data.results ?? []) as IDataObject[])];
 		let cursor = data.next_cursor as string | null | undefined;
@@ -270,10 +272,16 @@ async function readJob(this: IExecuteFunctions, id: string, opts: IDataObject): 
 	return withJobUrl(res);
 }
 
-/** A job the step waited for that failed with nothing fetched is an error; one with some transcripts is returned. */
-function failedJob(this: IExecuteFunctions, id: string, job: IDataObject | undefined): void {
-	if (job?.status !== 'failed' || Number(job.completed) > 0) return;
-	const error = job.error as IDataObject | undefined;
+/** Whether the step waited for a job that then failed with nothing fetched. */
+function failedWithNothing(opts: IDataObject, res: IDataObject): boolean {
+	const job = res.data as IDataObject | undefined;
+	return opts.waitForCompletion === true && job?.status === 'failed' && !(Number(job.completed) > 0);
+}
+
+/** Such a job is an error; one with some transcripts is returned. */
+function failedJob(this: IExecuteFunctions, id: string, opts: IDataObject, res: IDataObject): void {
+	if (!failedWithNothing(opts, res)) return;
+	const error = (res.data as IDataObject).error as IDataObject | undefined;
 	throw new NodeOperationError(this.getNode(), `Channel job ${id} failed: ${error?.message ?? 'no reason given'}`);
 }
 
