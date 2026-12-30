@@ -48,6 +48,8 @@ type MonitorEvent = {
  * plain-HTTP addresses), which n8n Cloud always is and a self-hosted instance
  * is once WEBHOOK_URL points at a public address.
  */
+// n8n's scanner (the verification check) rejects usableAsTool on triggers.
+// eslint-disable-next-line @n8n/community-nodes/node-usable-as-tool
 export class TranscriptFetchTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'TranscriptFetch Trigger',
@@ -136,6 +138,40 @@ export class TranscriptFetchTrigger implements INodeType {
 				description:
 					'Which uploads of a YouTube channel to watch. Ignored for TikTok and Instagram.',
 			},
+			{
+				displayName: 'Options',
+				name: 'monitorOptions',
+				type: 'collection',
+				placeholder: 'Add option',
+				default: {},
+				options: [
+					{
+						displayName: 'Chunks',
+						name: 'chunks',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to add each transcript split into pieces for an embedding model (beta, free). Needs Include Transcript.',
+					},
+					{
+						displayName: 'Markdown',
+						name: 'markdown',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to add each transcript as Markdown (beta, free). Needs Include Transcript.',
+					},
+					{
+						displayName: 'Monitor Name',
+						name: 'name',
+						type: 'string',
+						typeOptions: { maxLength: 100 },
+						default: '',
+						description:
+							'Your label for the monitor. Empty names it after the workflow.',
+					},
+				],
+			},
 		],
 	};
 
@@ -175,10 +211,13 @@ export class TranscriptFetchTrigger implements INodeType {
 					webhook_url: webhookUrl,
 					interval_minutes: this.getNodeParameter('interval') as number,
 					transcripts: this.getNodeParameter('includeTranscript') as boolean,
-					name: `n8n: ${this.getWorkflow().name ?? 'workflow'}`.slice(0, 100),
+					name: (customName.call(this) || `n8n: ${this.getWorkflow().name ?? 'workflow'}`).slice(0, 100),
 				};
+				if (wantsOutput.call(this, 'markdown')) body.markdown = true;
+				if (wantsOutput.call(this, 'chunks')) body.chunks = true;
 				const tab = this.getNodeParameter('tab') as string;
-				if (tab !== 'videos') body.tab = tab;
+				// A YouTube setting: the API refuses it for a TikTok or Instagram profile.
+				if (tab !== 'videos' && !/(?:tiktok|instagram)\.com/i.test(String(body.target))) body.tab = tab;
 
 				const res = await api.call(this, 'POST', '/api/v2/monitors', body);
 				if (res.statusCode !== 201) {
@@ -269,6 +308,17 @@ function apiError(ctx: IHookFunctions, res: ApiResponse): NodeApiError {
 	});
 }
 
+function customName(this: IHookFunctions): string {
+	const options = this.getNodeParameter('monitorOptions', {}) as IDataObject;
+	return typeof options.name === 'string' ? options.name.trim() : '';
+}
+
+/** Markdown and chunks ride on the transcripts, so they need them on. */
+function wantsOutput(this: IHookFunctions, field: 'markdown' | 'chunks'): boolean {
+	const options = this.getNodeParameter('monitorOptions', {}) as IDataObject;
+	return options[field] === true && this.getNodeParameter('includeTranscript') === true;
+}
+
 /** Whether the existing monitor still matches the node and this webhook URL. */
 function sameSettings(this: IHookFunctions, monitor: IDataObject): boolean {
 	const options = (monitor.options ?? {}) as IDataObject;
@@ -278,6 +328,9 @@ function sameSettings(this: IHookFunctions, monitor: IDataObject): boolean {
 		monitor.target === (this.getNodeParameter('channel') as string).trim() &&
 		monitor.interval_minutes === this.getNodeParameter('interval') &&
 		monitor.transcripts === this.getNodeParameter('includeTranscript') &&
+		Boolean(monitor.markdown) === wantsOutput.call(this, 'markdown') &&
+		Boolean(monitor.chunks) === wantsOutput.call(this, 'chunks') &&
+		(!customName.call(this) || monitor.name === customName.call(this).slice(0, 100)) &&
 		(monitor.platform !== 'youtube' || (options.tab ?? 'videos') === tab)
 	);
 }
@@ -348,6 +401,9 @@ function transcriptFields(entry: IDataObject | undefined): IDataObject {
 				segments: transcript.segments ?? null,
 				language: transcript.language ?? null,
 				source: transcript.source ?? null,
+				// Only there when the monitor was asked for them.
+				...(transcript.markdown === undefined ? {} : { markdown: transcript.markdown }),
+				...(transcript.chunks === undefined ? {} : { chunks: transcript.chunks }),
 			};
 		case 'processing':
 			// Delivered later as its own `transcript` item.

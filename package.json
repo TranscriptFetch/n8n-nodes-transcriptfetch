@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-transcriptfetch",
-	"version": "0.5.2",
+	"version": "0.6.0",
 	"description": "n8n community node for TranscriptFetch: video transcripts from YouTube, TikTok and Instagram - captions in about a second, automatic AI speech-to-text when none exist - plus YouTube search, channel and playlist listing, and a new-video trigger.",
 	"keywords": [
 		"n8n-community-node-package",
@@ -31,6 +31,7 @@
 	"scripts": {
 		"build": "tsc && node -e \"const {cpSync}=require('fs');for(const f of ['transcriptfetch.svg','transcriptfetch.dark.svg']){cpSync('nodes/TranscriptFetch/'+f,'dist/nodes/TranscriptFetch/'+f);cpSync('nodes/TranscriptFetch/'+f,'dist/credentials/'+f);}\"",
 		"dev": "tsc --watch",
+		"test": "npm run build && node --test tests/*.test.js",
 		"lint": "npx @n8n/scan-community-package ."
 	},
 	"files": [

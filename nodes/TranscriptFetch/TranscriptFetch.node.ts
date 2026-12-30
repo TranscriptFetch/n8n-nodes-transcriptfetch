@@ -6,11 +6,11 @@ import type {
 	INodeTypeDescription,
 	NodeConnectionType,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, sleep } from 'n8n-workflow';
+import { NodeOperationError, sleep } from 'n8n-workflow';
 
-import { CLIENT_HEADERS } from './client';
-
-const BASE_URL = 'https://transcriptfetch.com';
+import { channelJobProperties, runChannelJobOperation } from './channelJobs';
+import { BASE_URL, request } from './request';
+import { languageField, transcriptOptionProperties, transcriptOutputFields, transcriptsField, transcriptsOutput } from './transcriptOptions';
 
 /** Poll cadence for audio-transcription jobs (the API is free to poll). */
 const JOB_POLL_INTERVAL_MS = 5_000;
@@ -65,7 +65,10 @@ export class TranscriptFetch implements INodeType {
 				name: 'resource',
 				type: 'options',
 				noDataExpression: true,
-				options: [{ name: 'Transcript', value: 'transcript' }],
+				options: [
+					{ name: 'Channel Transcript', value: 'channelJob', description: 'A whole channel\'s transcripts as one background job (beta)' },
+					{ name: 'Transcript', value: 'transcript' },
+				],
 				default: 'transcript',
 			},
 
@@ -143,6 +146,16 @@ export class TranscriptFetch implements INodeType {
 						description:
 							'Public HTTPS URL to POST the finished transcript to when the request escalates to audio transcription, instead of polling. The job stays pollable either way.',
 					},
+					...transcriptOutputFields(),
+					{
+						displayName: 'Language',
+						name: 'language',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. es',
+						description:
+							'Caption language for YouTube and TikTok: a code such as en, es or pt-BR, or original. Empty returns the language spoken in the video.',
+					},
 					{
 						displayName: 'Max Wait (Seconds)',
 						name: 'maxWaitSeconds',
@@ -196,6 +209,14 @@ export class TranscriptFetch implements INodeType {
 						description:
 							'Whether to wait when the request escalates to audio transcription (a 202 with a job) and return the finished transcript. When off, the job ID and poll URL are returned immediately.',
 					},
+					{
+						displayName: 'Word Timestamps',
+						name: 'wordTimestamps',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to add a start time for each word, on the videos that have them. Takes effect while Timestamps is on. No extra credits.',
+					},
 				],
 			},
 
@@ -219,6 +240,16 @@ export class TranscriptFetch implements INodeType {
 				default: {},
 				displayOptions: { show: { resource: ['transcript'], operation: ['batch'] } },
 				options: [
+					...transcriptOutputFields(),
+					{
+						displayName: 'Language',
+						name: 'language',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. es',
+						description:
+							'Caption language for every entry (YouTube and TikTok only): a code such as en or es, or original. Empty returns the language spoken in each video.',
+					},
 					{
 						displayName: 'Mode',
 						name: 'mode',
@@ -233,7 +264,7 @@ export class TranscriptFetch implements INodeType {
 							{
 								name: 'Captions Only',
 								value: 'captions',
-								description: 'Captionless entries fail as no_transcript instead of queueing audio transcription',
+								description: 'Captionless entries fail as no_captions instead of queueing audio transcription',
 							},
 						],
 						default: 'auto',
@@ -271,12 +302,46 @@ export class TranscriptFetch implements INodeType {
 							'Pagination cursor from a previous response\'s next_cursor. Leave empty for the first page.',
 					},
 					{
+						displayName: 'Search Within Channel',
+						name: 'query',
+						type: 'string',
+						default: '',
+						description:
+							'YouTube only. Return the channel\'s videos that match these words instead of its latest uploads. Leave Tab and Sort unchanged.',
+					},
+					{
 						displayName: 'Since Video ID',
 						name: 'sinceVideoId',
 						type: 'string',
 						default: '',
 						description:
 							'Newest video ID you have already seen. The response is trimmed to videos newer than it. Each such poll costs 1 credit, whether or not it finds new videos.',
+					},
+					{
+						displayName: 'Sort',
+						name: 'sort',
+						type: 'options',
+						options: [
+							{ name: 'Most Popular', value: 'popular' },
+							{ name: 'Newest', value: 'newest' },
+							{ name: 'Oldest', value: 'oldest' },
+						],
+						default: 'newest',
+						description: 'YouTube only. Order of the Videos, Shorts or Live tab.',
+					},
+					{
+						displayName: 'Tab',
+						name: 'tab',
+						type: 'options',
+						options: [
+							{ name: 'Live', value: 'live' },
+							{ name: 'Playlists', value: 'playlists' },
+							{ name: 'Podcasts', value: 'podcasts' },
+							{ name: 'Shorts', value: 'shorts' },
+							{ name: 'Videos', value: 'videos' },
+						],
+						default: 'videos',
+						description: 'YouTube only. Playlists and Podcasts list the channel\'s playlists instead of its videos.',
 					},
 				],
 			},
@@ -344,12 +409,79 @@ export class TranscriptFetch implements INodeType {
 				displayOptions: { show: { resource: ['transcript'], operation: ['search'] } },
 				options: [
 					{
+						displayName: 'Captions Only Results',
+						name: 'captionsOnly',
+						type: 'boolean',
+						default: false,
+						description: 'Whether to keep only videos with subtitles or closed captions. YouTube video search only.',
+					},
+					{
 						displayName: 'Cursor',
 						name: 'cursor',
 						type: 'string',
 						default: '',
 						description:
 							'Pagination cursor from a previous response\'s next_cursor. Leave empty for the first page.',
+					},
+					{
+						displayName: 'Duration',
+						name: 'duration',
+						type: 'options',
+						options: [
+							{ name: 'Any', value: '' },
+							{ name: 'Long (Over 20 Minutes)', value: 'long' },
+							{ name: 'Medium (4 to 20 Minutes)', value: 'medium' },
+							{ name: 'Short (Under 4 Minutes)', value: 'short' },
+						],
+						default: '',
+						description: 'YouTube video search only',
+					},
+					{
+						displayName: 'Include Transcripts',
+						name: 'includeTranscripts',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to add each video\'s transcript to its result (beta, video searches only). Costs 1 more credit per caption transcript delivered. At most 10 results come back, so a higher Limit is lowered to 10.',
+					},
+					...transcriptOptionProperties({ includeTranscripts: [true] }),
+					{
+						displayName: 'Result Type',
+						name: 'type',
+						type: 'options',
+						options: [
+							{ name: 'Channel', value: 'channel' },
+							{ name: 'Playlist', value: 'playlist' },
+							{ name: 'Video', value: 'video' },
+						],
+						default: 'video',
+						description: 'YouTube only. What to search for.',
+					},
+					{
+						displayName: 'Sort',
+						name: 'sort',
+						type: 'options',
+						options: [
+							{ name: 'Relevance', value: 'relevance' },
+							{ name: 'Views', value: 'views' },
+						],
+						default: 'relevance',
+						description: 'YouTube only. Result order.',
+					},
+					{
+						displayName: 'Upload Date',
+						name: 'uploadDate',
+						type: 'options',
+						options: [
+							{ name: 'Any Time', value: '' },
+							{ name: 'Last Hour', value: 'hour' },
+							{ name: 'This Month', value: 'month' },
+							{ name: 'This Week', value: 'week' },
+							{ name: 'This Year', value: 'year' },
+							{ name: 'Today', value: 'today' },
+						],
+						default: '',
+						description: 'YouTube video search only',
 					},
 				],
 			},
@@ -366,6 +498,9 @@ export class TranscriptFetch implements INodeType {
 					show: { resource: ['transcript'], operation: ['channel', 'playlist', 'search'] },
 				},
 			},
+
+			// ── Channel Transcripts ─────────────────────────────────────────
+			...channelJobProperties,
 		],
 	};
 
@@ -375,8 +510,12 @@ export class TranscriptFetch implements INodeType {
 
 		for (let i = 0; i < items.length; i++) {
 			try {
+				const resource = this.getNodeParameter('resource', i, 'transcript') as string;
 				const operation = this.getNodeParameter('operation', i) as string;
-				const result = await runOperation.call(this, operation, i);
+				const result =
+					resource === 'channelJob'
+						? await runChannelJobOperation.call(this, operation, i)
+						: await runOperation.call(this, operation, i);
 				out.push({ json: result, pairedItem: { item: i } });
 			} catch (error) {
 				if (this.continueOnFail()) {
@@ -403,6 +542,8 @@ async function runOperation(this: IExecuteFunctions, operation: string, i: numbe
 			const body: IDataObject = { video: this.getNodeParameter('video', i) as string };
 			if (opts.mode && opts.mode !== 'auto') body.mode = opts.mode;
 			if (opts.timestamps === false) body.timestamps = false;
+			else if (opts.wordTimestamps === true) body.timestamps = 'word';
+			Object.assign(body, languageField(opts), transcriptsOutput(opts));
 			if (typeof opts.callbackUrl === 'string' && opts.callbackUrl.trim() !== '') {
 				body.callback_url = opts.callbackUrl.trim();
 			}
@@ -426,6 +567,7 @@ async function runOperation(this: IExecuteFunctions, operation: string, i: numbe
 			const opts = this.getNodeParameter('batchOptions', i, {}) as IDataObject;
 			const body: IDataObject = { video_ids: videoIds };
 			if (opts.mode && opts.mode !== 'auto') body.mode = opts.mode;
+			Object.assign(body, languageField(opts), transcriptsOutput(opts));
 			return request.call(this, 'POST', '/api/v2/transcripts/batch', body);
 		}
 		case 'channel': {
@@ -438,6 +580,9 @@ async function runOperation(this: IExecuteFunctions, operation: string, i: numbe
 			if (typeof opts.sinceVideoId === 'string' && opts.sinceVideoId !== '') {
 				body.since_video_id = opts.sinceVideoId;
 			}
+			if (opts.tab && opts.tab !== 'videos') body.tab = opts.tab;
+			if (opts.sort && opts.sort !== 'newest') body.sort = opts.sort;
+			if (typeof opts.query === 'string' && opts.query.trim() !== '') body.query = opts.query.trim();
 			return request.call(this, 'POST', '/api/v2/transcripts/channel', body);
 		}
 		case 'playlist': {
@@ -457,32 +602,22 @@ async function runOperation(this: IExecuteFunctions, operation: string, i: numbe
 				limit: this.getNodeParameter('limit', i) as number,
 			};
 			if (typeof opts.cursor === 'string' && opts.cursor !== '') body.cursor = opts.cursor;
+			if (opts.type && opts.type !== 'video') body.type = opts.type;
+			if (opts.uploadDate) body.upload_date = opts.uploadDate;
+			if (opts.duration) body.duration = opts.duration;
+			if (opts.sort && opts.sort !== 'relevance') body.sort = opts.sort;
+			if (opts.captionsOnly === true) body.captions = true;
+			if (opts.includeTranscripts === true) {
+				body.transcripts = transcriptsField(opts);
+				// The API takes at most 10 rows with transcripts, and Limit defaults to 50.
+				body.limit = Math.min(body.limit as number, 10);
+			}
 			return request.call(this, 'POST', '/api/v2/transcripts/search', body);
 		}
 		default:
 			throw new NodeOperationError(this.getNode(), `Unknown operation "${operation}"`, {
 				itemIndex: i,
 			});
-	}
-}
-
-async function request(
-	this: IExecuteFunctions,
-	method: 'GET' | 'POST',
-	url: string,
-	body?: IDataObject,
-): Promise<IDataObject> {
-	try {
-		return (await this.helpers.httpRequestWithAuthentication.call(this, 'transcriptFetchApi', {
-			method,
-			baseURL: BASE_URL,
-			url,
-			body,
-			json: true,
-			headers: { Accept: 'application/json', ...CLIENT_HEADERS },
-		})) as IDataObject;
-	} catch (error) {
-		throw new NodeApiError(this.getNode(), error as never);
 	}
 }
 
