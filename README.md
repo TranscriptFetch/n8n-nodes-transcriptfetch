@@ -78,7 +78,7 @@ The transcripts of a whole YouTube channel, or a TikTok or Instagram profile, as
 - **List** - your 20 most recent jobs, without results.
 - **Cancel** - stop a job. Nothing more is charged.
 
-**Waiting.** Start and Get have **Wait for Completion** and **Max Wait (Minutes)** (10 by default). Waiting is free. If the time runs out, the node returns the unfinished job and the job keeps running: read it with **Get** later. Your n8n instance's own execution timeout still applies, so for a large channel start the job in one step and read it in a later one, or use **Webhook URL**.
+**Waiting.** Start and Get have **Wait for Completion** and **Max Wait (Minutes)** (10 by default). Waiting is free. If the time runs out, the node returns the unfinished job and the job keeps running: read it with **Get** later. A job that fails before any transcript arrives, for a channel that does not exist for example, fails the step. Your n8n instance's own execution timeout still applies, so for a large channel start the job in one step and read it in a later one, or use **Webhook URL**.
 
 A job is billed as it goes: 1 credit for each listing page that has videos and 1 for each caption transcript; audio transcription in auto mode is 1 credit per started 5 minutes. Failures are free. Results stay readable for 7 days after the job ends. Free, Basic and Pro plans run 1 job of up to 1,000 videos at a time; Mega and Scale run 2 of up to 25,000.
 

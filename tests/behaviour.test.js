@@ -153,3 +153,14 @@ test('the trigger sends its YouTube tab for a YouTube channel only', async () =>
 		assert.equal(node.sent[0].body.tab, tab, channel);
 	}
 });
+
+test('waiting for a job that fails with nothing fetched fails the node; one with some transcripts is returned', async () => {
+	const failed = (completed) => (request) =>
+		request.method === 'POST'
+			? job('queued')
+			: { ok: true, data: { ...job('failed').data, completed, error: { code: 'not_found', message: 'The channel does not exist.' } } };
+	const step = { resource: 'channelJob', operation: 'create', channel: '@a', channelJobOptions: { waitForCompletion: true } };
+	await assert.rejects(run(step, failed(0)), /^NodeOperationError: Channel job cjob_1 failed: The channel does not exist\.$/);
+	const { json } = await run(step, failed(3));
+	assert.equal(json.data.status, 'failed');
+});

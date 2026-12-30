@@ -213,6 +213,8 @@ export async function runChannelJobOperation(
 		try {
 			job = await readJob.call(this, String(data.id), opts);
 		} catch (error) {
+			// A job that ended by itself needs no advice to read it again.
+			if ((error as Error).message.startsWith(`Channel job ${data.id} failed:`)) throw error;
 			// The job exists and may be charging: its ID must not be lost.
 			throw new NodeOperationError(
 				this.getNode(),
@@ -251,6 +253,7 @@ async function readJob(this: IExecuteFunctions, id: string, opts: IDataObject): 
 	if (trimmed(opts.cursor)) qs.cursor = trimmed(opts.cursor);
 
 	const res = await request.call(this, 'GET', jobPath(id), undefined, qs);
+	if (opts.waitForCompletion === true) failedJob.call(this, id, res.data as IDataObject | undefined);
 	if (all) {
 		const data = res.data as IDataObject;
 		const results = [...((data.results ?? []) as IDataObject[])];
@@ -265,6 +268,13 @@ async function readJob(this: IExecuteFunctions, id: string, opts: IDataObject): 
 		data.next_cursor = null;
 	}
 	return withJobUrl(res);
+}
+
+/** A job the step waited for that failed with nothing fetched is an error; one with some transcripts is returned. */
+function failedJob(this: IExecuteFunctions, id: string, job: IDataObject | undefined): void {
+	if (job?.status !== 'failed' || Number(job.completed) > 0) return;
+	const error = job.error as IDataObject | undefined;
+	throw new NodeOperationError(this.getNode(), `Channel job ${id} failed: ${error?.message ?? 'no reason given'}`);
 }
 
 /** Poll until the job is finished or the wait runs out; either way it is read afterwards. */
