@@ -36,6 +36,7 @@ Billing is per-credit: a successful caption fetch costs 1 credit, failed or bloc
 - **Check Every** - how often TranscriptFetch checks the channel: once a day on any plan, or every 6 hours, hour or 15 minutes on a paid plan.
 - **Include Transcript** - attach each new video's transcript (on by default).
 - **YouTube Tab** - watch a YouTube channel's videos, Shorts or live streams.
+- **Options** - **Monitor Name** (your label; the workflow's name if empty), and **Markdown** and **Chunks** (beta, free), which add each transcript in those forms to the item while **Include Transcript** is on.
 
 Since 0.5.0 the trigger runs on a [TranscriptFetch monitor](https://transcriptfetch.com/docs/monitors?utm_source=npm&utm_medium=referral&utm_campaign=n8n-readme): activating the workflow creates a monitor that checks the channel on TranscriptFetch's schedule and POSTs each new video to the workflow's webhook URL, signed with the monitor's secret (the trigger rejects anything unsigned). Deactivating the workflow deletes the monitor. Changing the node's settings replaces the monitor on the next activation.
 
@@ -62,11 +63,24 @@ Every operation with its inputs and outputs: [operations in the n8n guide](https
 
 ### Transcript
 
-- **Get Video Transcript** - transcript for a YouTube, TikTok or Instagram video, or a direct media file URL. Options: **Mode** (`auto` reads captions and transcribes the audio when there are none; `captions` never transcribes; `audio` always does), **Timestamps** (segments with `start`, `duration`, `text`, or one joined `text`), **Wait for Audio Transcription** (on by default: when the API answers with a job the node polls it, free, and returns the finished transcript; raise **Max Wait** for long videos, or turn it off to get the `job_id` and `poll_url` back immediately), and **Callback URL** (have the finished transcript POSTed to you instead).
-- **Get Transcripts (Batch)** - many transcripts in one call: up to 50, or 500 on Mega and Scale. Entries without captions come back as `processing` jobs charged on delivery; re-send the batch once they have finished, or set **Mode** to `captions` to have them fail instead.
-- **List Channel Videos** - the latest videos of a YouTube channel, TikTok profile or Instagram account. **Cursor** pages through the listing; **Since Video ID** trims it to what is newer than a video you have already seen; each such poll costs 1 credit, whether or not it finds new videos.
+- **Get Video Transcript** - transcript for a YouTube, TikTok or Instagram video, or a direct media file URL. Options: **Language** (the caption language on YouTube and TikTok: a code such as `es`, or `original`), **Markdown** and **Chunks** (beta, free: the transcript with timed paragraphs, or split into pieces for an embedding model), **Word Timestamps** (a start time for each word, on the videos that have them), **Mode** (`auto` reads captions and transcribes the audio when there are none; `captions` never transcribes; `audio` always does), **Timestamps** (segments with `start`, `duration`, `text`, or one joined `text`), **Wait for Audio Transcription** (on by default: when the API answers with a job the node polls it, free, and returns the finished transcript; raise **Max Wait** for long videos, or turn it off to get the `job_id` and `poll_url` back immediately), and **Callback URL** (have the finished transcript POSTed to you instead).
+- **Get Transcripts (Batch)** - many transcripts in one call: up to 50, or 500 on Mega and Scale. Entries without captions come back as `processing` jobs charged on delivery; re-send the batch once they have finished, or set **Mode** to `captions` to have them fail instead. Takes **Language**, **Markdown** and **Chunks** too.
+- **List Channel Videos** - the latest videos of a YouTube channel, TikTok profile or Instagram account. **Cursor** pages through the listing; **Since Video ID** trims it to what is newer than a video you have already seen; each such poll costs 1 credit, whether or not it finds new videos. On YouTube, **Tab** lists videos, Shorts, live streams, playlists or podcasts, **Sort** orders by newest, popular or oldest, and **Search Within Channel** returns the channel's videos that match.
 - **List Playlist Videos** - the videos of a YouTube or TikTok playlist, with **Cursor** paging.
-- **Search Videos** - keyword search on YouTube, TikTok or Instagram (**Platform**), with **Cursor** paging. Every result's `url` can go straight into the transcript operations.
+- **Search Videos** - keyword search on YouTube, TikTok or Instagram (**Platform**), with **Cursor** paging. Every result's `url` can go straight into the transcript operations. YouTube searches can return channels or playlists (**Result Type**) and filter by **Upload Date**, **Duration** and **Captions Only Results**, with **Sort** by relevance or views. **Include Transcripts** (beta) adds each video's transcript to its result: at most 10 results, and 1 more credit per caption transcript delivered.
+
+### Channel Transcript (beta)
+
+The transcripts of a whole YouTube channel, or a TikTok or Instagram profile, as one background job. See [channel jobs](https://transcriptfetch.com/docs/channel-jobs?utm_source=npm&utm_medium=referral&utm_campaign=n8n-readme).
+
+- **Start** - give a **Channel**. Options: **Max Videos**, **Since Video ID**, **Tab** and **Sort** (YouTube), **Webhook URL**, and the transcript options (**Transcript Mode**, **Transcript Timestamps**, **Transcript Language**, **Markdown**, **Chunks**). The mode is `captions` unless you pick auto, so a job never starts paid audio transcription by surprise.
+- **Get** - a job's progress and one page of its results, by **Job ID** (`data.id` from Start). **Cursor** and **Results per Page** (up to 50) page through them; **Return All Results** reads every page into the one item.
+- **List** - your 20 most recent jobs, without results.
+- **Cancel** - stop a job. Nothing more is charged.
+
+**Waiting.** Start and Get have **Wait for Completion** and **Max Wait (Minutes)** (10 by default). Waiting is free. If the time runs out, the node returns the unfinished job and the job keeps running: read it with **Get** later. Your n8n instance's own execution timeout still applies, so for a large channel start the job in one step and read it in a later one, or use **Webhook URL**.
+
+A job is billed as it goes: 1 credit for each listing page that has videos and 1 for each caption transcript; audio transcription in auto mode is 1 credit per started 5 minutes. Failures are free. Results stay readable for 7 days after the job ends. Free, Basic and Pro plans run 1 job of up to 1,000 videos at a time; Mega and Scale run 2 of up to 25,000.
 
 All operations call the v2 API and return its envelope: `ok`, `request_id`, `data` and `usage` (credits spent and balance). Transcripts carry `video_id`, `url`, `platform`, `title`, `channel`, `duration`, `language`, `thumbnail_url`, `source` (`captions` or `audio`) and the text.
 

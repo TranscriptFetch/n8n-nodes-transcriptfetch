@@ -1,0 +1,29 @@
+{
+  "covers": {
+    "POST /api/v2/transcripts/video": ["video", "mode", "language", "timestamps", "markdown", "chunks", "callback_url"],
+    "POST /api/v2/transcripts/batch": ["video_ids", "mode", "language", "markdown", "chunks"],
+    "POST /api/v2/transcripts/channel": ["channel", "tab", "sort", "query", "limit", "cursor", "since_video_id"],
+    "POST /api/v2/transcripts/playlist": ["playlist", "limit", "cursor"],
+    "POST /api/v2/transcripts/search": ["query", "platform", "type", "upload_date", "duration", "sort", "captions", "transcripts", "limit", "cursor"],
+    "GET /api/v2/transcripts/jobs/{jobId}": [],
+    "POST /api/v2/jobs/channel": ["channel", "tab", "sort", "since_video_id", "max_videos", "transcripts", "webhook_url"],
+    "GET /api/v2/jobs/channel": [],
+    "GET /api/v2/jobs/channel/{channelJobId}": ["cursor", "limit"],
+    "DELETE /api/v2/jobs/channel/{channelJobId}": [],
+    "POST /api/v2/monitors": ["type", "target", "webhook_url", "interval_minutes", "transcripts", "tab", "markdown", "chunks", "name"],
+    "GET /api/v2/monitors/{monitorId}": [],
+    "DELETE /api/v2/monitors/{monitorId}": [],
+    "GET /api/v2/me": []
+  },
+  "leaves_out": {
+    "POST /api/v2/transcripts/video ai_fallback": "legacy alias of mode",
+    "POST /api/v2/jobs/channel platform": "read from the channel",
+    "POST /api/v2/monitors platform": "read from the target",
+    "GET /api/v2/monitors/{monitorId} since": "the trigger receives events by webhook",
+    "GET /api/v2/monitors": "the trigger manages its own monitor",
+    "PATCH /api/v2/monitors/{monitorId}": "the trigger replaces its monitor when settings change",
+    "GET /api/v2/monitors/{monitorId}/events": "the trigger receives events by webhook",
+    "POST /api/v2/monitors/{monitorId}/check": "a paid manual check does not fit the trigger",
+    "GET /api/v2/health": "not a workflow step"
+  }
+}
